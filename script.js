@@ -1030,16 +1030,36 @@ function renderReceipts() {
       // /kassenbonsplitter/ path when hosted on GitHub Pages) instead of the
       // root of the domain. We strip any existing query string before appending
       // our share token.
-      const baseUrl = window.location.href.split('?')[0];
-      const url = baseUrl + '?share=' + encodeURIComponent(token);
+      // Build a base URL that always includes the file name (index.html). When the
+      // current page is opened as a directory (e.g. https://example.com/app/),
+      // window.location.href.split('?')[0] will return the directory path without
+      // the file name. In such cases GitHub Pages still serves index.html, but
+      // appending query parameters to the directory alone results in a blank page
+      // because the JavaScript cannot determine the current file. To avoid this,
+      // we explicitly append "index.html" when missing. If the current URL
+      // already includes index.html, we use it directly. Otherwise we add
+      // trailing slash and index.html as needed. This ensures share links
+      // always point to the actual file and work correctly across hosts.
+      const baseHref = window.location.href.split('?')[0];
+      let indexUrl;
+      if (baseHref.toLowerCase().endsWith('index.html')) {
+        indexUrl = baseHref;
+      } else if (baseHref.endsWith('/')) {
+        indexUrl = baseHref + 'index.html';
+      } else {
+        indexUrl = baseHref + '/index.html';
+      }
+      const url = indexUrl + '?share=' + encodeURIComponent(token);
       // Attempt to copy the link to the clipboard for convenience. Errors are ignored.
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(url).catch(() => {});
       }
-      // Show the link in a prompt so the user can copy it easily. The link is
-      // fully qualified (it includes the current page path), so it can be
-      // pasted directly into any browser address bar and will load the shared view.
-      prompt('Link zum Teilen (bitte kopieren und direkt im Browser öffnen):', url);
+      // Use a small timeout to display the prompt after the first prompt has
+      // returned. Without a delay, nested prompt calls may be suppressed in some
+      // browsers. The prompt shows the link so the user can copy it easily.
+      setTimeout(() => {
+        prompt('Link zum Teilen (bitte kopieren und direkt im Browser öffnen):', url);
+      }, 0);
     });
     actionsDiv.appendChild(shareBtn);
 
@@ -2263,13 +2283,26 @@ if (linkFolderShareButton) {
     // Using the full current path ensures that the link points into the same
     // project folder (e.g. /kassenbonsplitter/) rather than the root of the
     // domain. We remove any existing query string before appending our token.
-    const baseUrl = window.location.href.split('?')[0];
-    const url = baseUrl + '?share=' + encodeURIComponent(token);
+    // Build a base URL that always includes index.html (see share button logic
+    // above for detailed explanation).
+    const baseHref = window.location.href.split('?')[0];
+    let indexUrl;
+    if (baseHref.toLowerCase().endsWith('index.html')) {
+      indexUrl = baseHref;
+    } else if (baseHref.endsWith('/')) {
+      indexUrl = baseHref + 'index.html';
+    } else {
+      indexUrl = baseHref + '/index.html';
+    }
+    const url = indexUrl + '?share=' + encodeURIComponent(token);
     // Copy to clipboard if possible. Errors are ignored.
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(url).catch(() => {});
     }
-    prompt('Ordner-Link (bitte kopieren und direkt im Browser öffnen):', url);
+    // Delay showing the prompt to avoid nested modal suppression in some browsers.
+    setTimeout(() => {
+      prompt('Ordner-Link (bitte kopieren und direkt im Browser öffnen):', url);
+    }, 0);
   });
 }
 
