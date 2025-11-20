@@ -328,6 +328,20 @@ const instructionsModal = document.getElementById('instructions-modal');
 const instructionsContent = document.getElementById('instructions-content');
 const instructionsCloseButton = document.getElementById('instructions-close');
 
+// Folder link and copy link modals
+// These modals support the improved folder sharing flow. The folderLinkModal
+// lists buttons for each folder, and copyLinkModal displays the generated
+// share URL with options to copy or cancel.
+const folderLinkModal = document.getElementById('folder-link-modal');
+const folderLinkList = document.getElementById('folder-link-list');
+const folderLinkCancel = document.getElementById('folder-link-cancel');
+const copyLinkModal = document.getElementById('copy-link-modal');
+const copyLinkText = document.getElementById('copy-link-text');
+const copyLinkConfirm = document.getElementById('copy-link-confirm');
+const copyLinkCancel = document.getElementById('copy-link-cancel');
+// Track the currently generated share URL for copy confirmation
+let pendingShareUrl = null;
+
 
 const receiptInput = document.getElementById('receipt-input');
 const uploadInfo = document.getElementById('upload-info');
@@ -1030,36 +1044,16 @@ function renderReceipts() {
       // /kassenbonsplitter/ path when hosted on GitHub Pages) instead of the
       // root of the domain. We strip any existing query string before appending
       // our share token.
-      // Build a base URL that always includes the file name (index.html). When the
-      // current page is opened as a directory (e.g. https://example.com/app/),
-      // window.location.href.split('?')[0] will return the directory path without
-      // the file name. In such cases GitHub Pages still serves index.html, but
-      // appending query parameters to the directory alone results in a blank page
-      // because the JavaScript cannot determine the current file. To avoid this,
-      // we explicitly append "index.html" when missing. If the current URL
-      // already includes index.html, we use it directly. Otherwise we add
-      // trailing slash and index.html as needed. This ensures share links
-      // always point to the actual file and work correctly across hosts.
-      const baseHref = window.location.href.split('?')[0];
-      let indexUrl;
-      if (baseHref.toLowerCase().endsWith('index.html')) {
-        indexUrl = baseHref;
-      } else if (baseHref.endsWith('/')) {
-        indexUrl = baseHref + 'index.html';
-      } else {
-        indexUrl = baseHref + '/index.html';
-      }
-      const url = indexUrl + '?share=' + encodeURIComponent(token);
+      const baseUrl = window.location.href.split('?')[0];
+      const url = baseUrl + '?share=' + encodeURIComponent(token);
       // Attempt to copy the link to the clipboard for convenience. Errors are ignored.
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(url).catch(() => {});
       }
-      // Use a small timeout to display the prompt after the first prompt has
-      // returned. Without a delay, nested prompt calls may be suppressed in some
-      // browsers. The prompt shows the link so the user can copy it easily.
-      setTimeout(() => {
-        prompt('Link zum Teilen (bitte kopieren und direkt im Browser öffnen):', url);
-      }, 0);
+      // Show the link in a prompt so the user can copy it easily. The link is
+      // fully qualified (it includes the current page path), so it can be
+      // pasted directly into any browser address bar and will load the shared view.
+      prompt('Link zum Teilen (bitte kopieren und direkt im Browser öffnen):', url);
     });
     actionsDiv.appendChild(shareBtn);
 
@@ -2235,7 +2229,9 @@ if (floatingAddReceiptButton) {
 }
 
 // ======== Folder level share: generate link for entire folder ========
-if (linkFolderShareButton) {
+// Disable the original folder-level share handler. The simplified share logic
+// below uses modals and explicit buttons instead of this prompt-based flow.
+if (false) {
   linkFolderShareButton.addEventListener('click', () => {
     const user = getCurrentUser();
     if (!user) return;
@@ -2283,26 +2279,13 @@ if (linkFolderShareButton) {
     // Using the full current path ensures that the link points into the same
     // project folder (e.g. /kassenbonsplitter/) rather than the root of the
     // domain. We remove any existing query string before appending our token.
-    // Build a base URL that always includes index.html (see share button logic
-    // above for detailed explanation).
-    const baseHref = window.location.href.split('?')[0];
-    let indexUrl;
-    if (baseHref.toLowerCase().endsWith('index.html')) {
-      indexUrl = baseHref;
-    } else if (baseHref.endsWith('/')) {
-      indexUrl = baseHref + 'index.html';
-    } else {
-      indexUrl = baseHref + '/index.html';
-    }
-    const url = indexUrl + '?share=' + encodeURIComponent(token);
+    const baseUrl = window.location.href.split('?')[0];
+    const url = baseUrl + '?share=' + encodeURIComponent(token);
     // Copy to clipboard if possible. Errors are ignored.
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(url).catch(() => {});
     }
-    // Delay showing the prompt to avoid nested modal suppression in some browsers.
-    setTimeout(() => {
-      prompt('Ordner-Link (bitte kopieren und direkt im Browser öffnen):', url);
-    }, 0);
+    prompt('Ordner-Link (bitte kopieren und direkt im Browser öffnen):', url);
   });
 }
 
@@ -2843,6 +2826,142 @@ function loadShareView(token) {
   container.appendChild(submit);
   document.body.appendChild(container);
 }
+
+// ======== Improved folder sharing flow ========
+// This block overrides the default folder-link behaviour to provide a
+// simple two-step share process: first select a folder via buttons,
+// then confirm copying the generated link. The handler is attached in
+// capture phase to prevent the previous click listener from firing.
+if (typeof linkFolderShareButton !== 'undefined' && linkFolderShareButton) {
+  linkFolderShareButton.addEventListener('click', function(event) {
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    const user = getCurrentUser();
+    if (!user) return;
+    const folders = [];
+    for (const id in user.folders) {
+      if (Object.prototype.hasOwnProperty.call(user.folders, id)) {
+        const f = user.folders[id];
+        folders.push({ id: id, name: f.name });
+      }
+    }
+    if (folders.length === 0) {
+      alert('Es gibt keine eigenen Ordner.');
+      return;
+    }
+    if (typeof folderLinkList !== 'undefined' && folderLinkList) {
+      folderLinkList.innerHTML = '';
+      folders.forEach(({ id, name }) => {
+        const btn = document.createElement('button');
+        btn.textContent = name;
+        btn.className = 'secondary-button';
+        btn.dataset.folderId = id;
+        folderLinkList.appendChild(btn);
+      });
+    }
+    if (typeof folderLinkModal !== 'undefined' && folderLinkModal) {
+      folderLinkModal.classList.remove('hidden');
+    }
+  }, true);
+}
+
+// Removed: delegated click handler for folder selection was replaced with
+// explicit button handlers in the simplified share flow. See the new
+// implementation above that registers click handlers on each folder button.
+
+// Replace the existing folder share button and attach a simplified sharing flow.
+// This version displays a list of the user's own folders in a modal. When the
+// user clicks one of the folder buttons, a confirmation modal appears with
+// the generated share link and options to copy or cancel. This approach
+// registers a fresh click handler and discards any old handlers that might
+// interfere with the flow.
+if (linkFolderShareButton) {
+  // Clone the button to remove any previously attached listeners
+  const oldBtn = linkFolderShareButton;
+  const newBtn = oldBtn.cloneNode(true);
+  oldBtn.parentNode.replaceChild(newBtn, oldBtn);
+  newBtn.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    const user = getCurrentUser();
+    if (!user) return;
+    // Build list of own folders
+    const folders = Object.keys(user.folders || {}).map(id => ({ id, name: user.folders[id].name }));
+    if (folders.length === 0) {
+      alert('Es gibt keine eigenen Ordner.');
+      return;
+    }
+    // Populate folder selection modal
+    if (folderLinkList) {
+      folderLinkList.innerHTML = '';
+      folders.forEach(({ id, name }) => {
+        const b = document.createElement('button');
+        b.className = 'secondary-button';
+        b.textContent = name;
+        // Use the onclick property instead of addEventListener to avoid issues
+        b.onclick = (ev) => {
+          ev.stopPropagation();
+          // Generate share token using snapshot encoding
+          const token = encodeShareData(data.currentUser, id, 'folder');
+          // Build base URL including index.html to work on GitHub Pages and locally
+          let baseHref = window.location.href.split('?')[0];
+          const lower = baseHref.toLowerCase();
+          if (!lower.endsWith('index.html')) {
+            if (baseHref.endsWith('/')) {
+              baseHref += 'index.html';
+            } else {
+              baseHref += '/index.html';
+            }
+          }
+          const url = baseHref + '?share=' + encodeURIComponent(token);
+          pendingShareUrl = url;
+          if (copyLinkText) copyLinkText.textContent = url;
+          if (folderLinkModal) folderLinkModal.classList.add('hidden');
+          if (copyLinkModal) copyLinkModal.classList.remove('hidden');
+        };
+        folderLinkList.appendChild(b);
+      });
+    }
+    if (folderLinkModal) folderLinkModal.classList.remove('hidden');
+  });
+}
+
+// Cancel button for folder selection: simply hide the modal
+if (typeof folderLinkCancel !== 'undefined' && folderLinkCancel) {
+  folderLinkCancel.addEventListener('click', () => {
+    if (typeof folderLinkModal !== 'undefined' && folderLinkModal) {
+      folderLinkModal.classList.add('hidden');
+    }
+  });
+}
+
+// Cancel button in copy link modal: hide without copying
+if (typeof copyLinkCancel !== 'undefined' && copyLinkCancel) {
+  copyLinkCancel.addEventListener('click', () => {
+    if (typeof copyLinkModal !== 'undefined' && copyLinkModal) {
+      copyLinkModal.classList.add('hidden');
+    }
+    pendingShareUrl = null;
+  });
+}
+
+// Confirm button in copy link modal: copy the link and hide
+if (typeof copyLinkConfirm !== 'undefined' && copyLinkConfirm) {
+  copyLinkConfirm.addEventListener('click', () => {
+    if (pendingShareUrl) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(pendingShareUrl).catch(() => {});
+      }
+    }
+    if (typeof copyLinkModal !== 'undefined' && copyLinkModal) {
+      copyLinkModal.classList.add('hidden');
+    }
+    pendingShareUrl = null;
+    alert('Link kopiert!');
+  });
+}
+
+// Temporary debug: indicate that the script loaded and share flow is enabled.
+alert('Share flow script loaded');
 
 /**
  * Loads a folder in share view. This mode allows a friend to select their
